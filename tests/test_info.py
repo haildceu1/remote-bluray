@@ -470,7 +470,7 @@ class InfoTests(TestCase):
         )
 
     def test_feature_mode_excludes_duplicate_main_playlist_timeline(self):
-        main_item = app.PlaylistItem("00004", "M2TS", 0, 5_400_000)
+        main_item = app.PlaylistItem("00004", "M2TS", 0, 6_000_000)
         duplicate_main = app.Playlist(
             "00000.mpls", (main_item,), size_bytes=200_000
         )
@@ -479,7 +479,7 @@ class InfoTests(TestCase):
         )
         feature = app.Playlist(
             "00002.mpls",
-            (app.PlaylistItem("00005", "M2TS", 0, 5_400_000),),
+            (app.PlaylistItem("00005", "M2TS", 0, 5_850_000),),
             size_bytes=100_000,
         )
 
@@ -493,6 +493,33 @@ class InfoTests(TestCase):
             "feat",
             "60",
         )
+
+        self.assertEqual([playlist.name for playlist in selected], ["00002.mpls"])
+
+    def test_feature_mode_excludes_non_main_playlist_with_same_duration(self):
+        main = app.Playlist(
+            "00000.mpls",
+            (app.PlaylistItem("00004", "M2TS", 0, 6_000_000),),
+            size_bytes=200_000,
+        )
+        same_duration = app.Playlist(
+            "00001.mpls",
+            (app.PlaylistItem("00005", "M2TS", 0, 6_000_000),),
+            size_bytes=150_000,
+        )
+        feature = app.Playlist(
+            "00002.mpls",
+            (app.PlaylistItem("00006", "M2TS", 0, 5_850_000),),
+            size_bytes=100_000,
+        )
+
+        with redirect_stdout(StringIO()):
+            selected = app.select_playlists(
+                SimpleNamespace(playlist_candidates=lambda: [main, same_duration, feature]),
+                None,
+                "feat",
+                "60",
+            )
 
         self.assertEqual([playlist.name for playlist in selected], ["00002.mpls"])
 

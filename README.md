@@ -245,6 +245,16 @@ python -X utf8 remote_bluray.py extract-audio "D:\Cinema\strm\...\movie.strm" --
 
 多列表时 `-o` 会作为输出前缀或目录使用，例如上面的命令会生成 `movie-00001.mkv`、`movie-00004.mkv`、`movie-00011.mkv`。没有音频轨的列表会在 `extract-audio` 中跳过并提示，不会影响其它列表。
 
+### 从远程 MKV 提取音轨
+
+`extract-audio` 也接受 HTTP(S) `.mkv` 链接，以及内容为这种链接的 `.strm`。下面的命令把标记为 `fre` 的音轨原样封装成 MKA：
+
+```powershell
+remote-bluray extract-audio "https://example.com/episode.mkv" --map "0:a:m:language:fre" -o "episode.French.mka"
+```
+
+FFmpeg 会读取远程 MKV 里的交错数据，本地只保存提取的音频。播放列表选项和 ISO 的 Range 并发设置不适用于这种输入。
+
 ## 自动提取模式
 
 `main` 模式按每个播放列表引用的 `.m2ts` 文件总大小选择最大的列表：
@@ -269,7 +279,7 @@ python -X utf8 remote_bluray.py extract-audio "D:\Cinema\strm\...\movie.strm" --
 
 如果原盘为同一主片生成了多个内容完全相同的 MPLS（例如 `00000.MPLS` 与
 `00555.MPLS`），`feat` 会按播放项及其 in/out 时间线识别并排除整组重复主片，
-不会因为只排除其中一个编号而再次提取同一主片。不同剪辑即使时长相同，时间线不同，仍会保留为候选 feature。
+不会因为只排除其中一个编号而再次提取同一主片。时长与 main 一致的其它播放列表也会排除，避免把同片长列表归入 feature。
 
 正式提取前可加 `--duration 1` 做 1 秒冒烟测试：
 

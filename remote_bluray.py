@@ -3,6 +3,7 @@
 The tool parses the UDF metadata partition in Python and exposes selected UDF
 files through a local HTTP server.  ffprobe/ffmpeg can then consume a virtual
 BDMV/STREAM/*.m2ts URL without downloading the whole ISO first.
+The extract-audio command also accepts HTTP(S) Matroska (.mkv) URLs.
 """
 
 from __future__ import annotations
@@ -771,7 +772,7 @@ def parse_mpls(data: bytes, name: str = "") -> Playlist:
 
 
 def source_to_url(source: str | Path) -> str:
-    """Read a .strm file or accept an HTTP(S) ISO URL directly."""
+    """Read a .strm file or accept an HTTP(S) URL directly."""
     value = str(source).strip()
     # A URL copied from rendered Markdown can arrive as ``[label](url)``.
     # Accept that harmless wrapper so the command remains usable when copied
@@ -1868,6 +1869,12 @@ def select_playlists(
                         f"Skip: {playlist.name} duplicates the main playlist "
                         f"timeline ({main.name})"
                     )
+                continue
+            if round(playlist.duration_seconds, 1) == round(main.duration_seconds, 1):
+                print(
+                    f"Skip: {playlist.name} has the same duration as main playlist "
+                    f"({format_duration(main.duration_seconds)})"
+                )
                 continue
             if playlist.is_looping:
                 print(
@@ -3733,7 +3740,46 @@ def command_probe(args):
                 raise SystemExit(result.returncode)
 
 
+def extract_mkv_audio(args, url: str, filename: str) -> None:
+    if args.stream or args.playlist or args.mode or args.min_duration:
+        raise SystemExit("Blu-ray stream and playlist options do not apply to an MKV input.")
+
+    output = Path(args.output).expanduser()
+    if output.is_dir() or not output.suffix:
+        output /= Path(filename).stem + ".mka"
+    if output.suffix.casefold() != ".mka":
+        raise SystemExit("Use an .mka filename or a directory for MKV audio output.")
+    output.parent.mkdir(parents=True, exist_ok=True)
+
+    command = [
+        get_executable("ffmpeg"),
+        "-hide_banner", "-nostdin", "-xerror", "-abort_on", "empty_output",
+        "-rw_timeout", "30000000", "-reconnect", "1",
+        "-reconnect_on_network_error", "1",
+        "-reconnect_on_http_error", "408,429,5xx", "-reconnect_delay_max", "15",
+        "-i", url,
+        "-map", args.map, "-vn", "-sn", "-dn", "-c:a", "copy",
+    ]
+    if args.duration:
+        command.extend(["-t", args.duration])
+
+    print(f"MKV audio: {filename} ({args.map})", flush=True)
+    with tempfile.TemporaryDirectory(prefix=".remote-bluray-", dir=output.parent) as directory:
+        temporary = Path(directory) / "audio.mka"
+        result = subprocess.run([*command, str(temporary)], check=False)
+        if result.returncode:
+            raise SystemExit(result.returncode)
+        temporary.replace(output)
+    print(f"Output: {output}")
+
+
 def command_extract_audio(args):
+    url = source_to_url(args.source)
+    filename = unquote(urlsplit(url).path.rsplit("/", 1)[-1])
+    if filename.casefold().endswith(".mkv"):
+        extract_mkv_audio(args, url, filename)
+        return
+
     image = image_from_args(args)
     if args.playlist or args.mode:
         playlists = select_playlists(image, args.playlist, args.mode, args.min_duration)
@@ -4139,8 +4185,8 @@ def build_parser():
 
     extract_parser = subparsers.add_parser("extract-audio", help="copy one audio stream to an MKA file")
     add_remote_options(extract_parser, suppress_defaults=True)
-    extract_parser.add_argument("source", help=".strm 文件路径或 HTTP(S) ISO URL")
-    extract_parser.add_argument("-o", "--output", required=True, help="output audio filename or directory; directories receive playlist-based .mka names")
+    extract_parser.add_argument("source", help=".strm 文件路径或 HTTP(S) ISO/MKV URL")
+    extract_parser.add_argument("-o", "--output", required=True, help="output .mka filename or directory; directory outputs are named after the playlist or MKV")
     extract_selection = extract_parser.add_mutually_exclusive_group()
     extract_selection.add_argument("--stream", help="M2TS filename; defaults to the largest stream")
     extract_selection.add_argument(
